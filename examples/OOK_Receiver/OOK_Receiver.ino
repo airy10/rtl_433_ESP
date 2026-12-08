@@ -28,6 +28,16 @@
 #  define RF_MODULE_FREQUENCY 433.92
 #endif
 
+// Dual-receiver builds (RF_MODULE2_* build flags, see the esp32_cc1101_dual
+// environment): the second CC1101 listens on its own frequency and decodes
+// through the same pipeline. Decoded messages carry an "mhz" field naming
+// the channel they arrived on.
+#ifdef RF_DUAL_CC1101
+#  ifndef RF_MODULE2_FREQUENCY
+#    define RF_MODULE2_FREQUENCY 915.00
+#  endif
+#endif
+
 #define JSON_MSG_BUFFER            512
 #define RAW_CALLBACK_SAMPLE_PULSES 8
 
@@ -91,18 +101,18 @@ enum CC1101TuningPhase : uint8_t {
 // receive bandwidth and AGC registers.
 const CC1101TuningSetting profileValues[] = {
 #    if defined(CC1101_OOK_ORIGINAL_PROFILE_COMPARE)
-    // Original documented Vivint recommendation versus the extended-suite
-    // winner selected by the long alternating comparison.
+    // Released Vivint recommendation versus the extended-suite candidate
+    // rejected by the final long alternating comparison.
     {345.00f, 162.5f, 0x84, 0x40, 0xA0},
     {345.12f, 325.0f, 0xC1, 0x00, 0x61},
 #    elif defined(CC1101_OOK_EXTENDED_PROFILE_COMPARE)
-    // Current recommendation versus the complete winner assembled by the
-    // extended characterization suite.
+    // Intermediate candidate versus the candidate assembled by the extended
+    // characterization suite.
     {345.10f, 270.833f, 0x83, 0x40, 0x90},
     {345.12f, 325.0f, 0xC1, 0x00, 0x61},
 #    elif defined(CC1101_OOK_AGC2_COMPARE)
     // Direct Vivint comparison of the clean 30 dB magnitude-target result
-    // against the current 33 dB candidate. All other settings remain fixed.
+    // against the intermediate 33 dB candidate. All other settings remain fixed.
     {345.10f, 270.833f, 0x82, 0x40, 0x90},
     {345.10f, 270.833f, 0x83, 0x40, 0x90},
 #    else
@@ -113,7 +123,7 @@ const CC1101TuningSetting profileValues[] = {
 #    endif
 };
 #    if defined(CC1101_OOK_ORIGINAL_PROFILE_COMPARE)
-const char* const profileNames[] = {"original", "new_recommendation"};
+const char* const profileNames[] = {"released_profile", "extended_candidate"};
 #    elif defined(CC1101_OOK_EXTENDED_PROFILE_COMPARE)
 const char* const profileNames[] = {"current", "extended_winner"};
 #    elif defined(CC1101_OOK_AGC2_COMPARE)
@@ -532,6 +542,16 @@ void setup() {
   Log.notice(F("****** setup ******" CR));
   rf.initReceiver(RF_MODULE_RECEIVER_GPIO, RF_MODULE_FREQUENCY);
   Log.notice(F("RF_MODULE_FREQUENCY %F" CR), (double)RF_MODULE_FREQUENCY);
+#ifdef RF_DUAL_CC1101
+  // Must run after initReceiver() (shared SPI bus + receiver task) and
+  // before enableReceiver() (which attaches both channels' interrupts).
+  if (rf.initSecondaryReceiver(RF_MODULE2_RECEIVER_GPIO,
+                               RF_MODULE2_FREQUENCY)) {
+    Log.notice(F("RF_MODULE2_FREQUENCY %F" CR), (double)RF_MODULE2_FREQUENCY);
+  } else {
+    Log.error(F("Second receive channel disabled (init failed)" CR));
+  }
+#endif
   rf.setCallback(rtl_433_Callback, messageBuffer, JSON_MSG_BUFFER);
 #if defined(CC1101_OOK_TUNING)
   rf.setRawPulsesCallback(rtl_433_RawCallback);
